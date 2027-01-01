@@ -6,11 +6,12 @@
 - GPU: Qualcomm Adreno 640
 - RAM: 6GB / 8GB LPDDR4X
 - Storage: 128GB / 256GB UFS 3.1
-- Display: 6.67" FHD+ IPS LCD (1080 x 2400), 120Hz
+- Display: 6.67" FHD+ IPS LCD (1080 x 2400), 120Hz (Huaxing / Tianma NT36672C)
 - Battery: 5160mAh
+- Tested Firmware Base: MIUI `V14.0.3.0.TJUMIXM` (Global)
 
 > [!IMPORTANT]
-> This project is in active development. MX Linux (`trixie` `arm64`) with `sysvinit` + `elogind` + KDE Plasma 6.8.4 (Desktop & Plasma Mobile Wayland) boots and is daily-drivable over Wi-Fi/USB. Modem, mobile data (SIM slot 2), Wi-Fi, Bluetooth, GPS/GNSS, SLPI sensors/auto-rotation, audio, torch/LED, fingerprint, suspend, and voice call downlink are working. In-call mic & hardware volume sync were just deployed and await live confirmation; cameras are not brought up yet.
+> This project is in active development. MX Linux (`trixie` `arm64`) with `sysvinit` + `elogind` + KDE Plasma 6.8.4 (Desktop & Plasma Mobile Wayland) boots and is daily-drivable over Wi-Fi/USB. Tested on **MIUI `V14.0.3.0.TJUMIXM` (Global)** firmware (CVD `2.4`), **Huaxing** panel DTB, and **Goodix `GF_CHIP_3626ZS1`** fingerprint sensor. Modem, mobile data (SIM slot 2), Wi-Fi, Bluetooth, GPS/GNSS, SLPI sensors/auto-rotation, audio, torch/LED, fingerprint, suspend, and voice call downlink are working. In-call mic & hardware volume sync were just deployed and await live confirmation; cameras are not brought up yet.
 
 | Feature | Notes | Status |
 |---|---|---|
@@ -48,7 +49,7 @@
 | Video Decode | Untested | ❌ |
 | Reboot / Poweroff | Works cleanly | ✅ |
 | Suspend | Deep Sleep / Suspend works | ✅ |
-| Fingerprint Scanner | Goodix `GF_CHIP_3626ZS1` (`qcom_qseecom_mobile` + `vayu-fprint-dbus` + PAM) | ✅ |
+| Fingerprint Scanner | Goodix `GF_CHIP_3626ZS1` (`qcom_qseecom_mobile` + `vayu-fprint-dbus` + PAM; `fpc1020` not wired to D-Bus) | ✅ |
 
 # Detailed Status
 
