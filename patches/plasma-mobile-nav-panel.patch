@@ -1,0 +1,241 @@
+diff --git a/components/mobileshell/qml/navigationpanel/NavigationPanel.qml b/components/mobileshell/qml/navigationpanel/NavigationPanel.qml
+index d0828a7..fe48a4f 100644
+--- a/components/mobileshell/qml/navigationpanel/NavigationPanel.qml
++++ b/components/mobileshell/qml/navigationpanel/NavigationPanel.qml
+@@ -54,8 +54,15 @@ Item {
+     Item {
+         id: icons
+         anchors.fill: parent
++        anchors.leftMargin: root.isVertical ? 0 : root.leftPadding
++        anchors.rightMargin: root.isVertical ? 0 : root.rightPadding
++        anchors.topMargin: root.isVertical ? root.leftPadding : 0
++        anchors.bottomMargin: root.isVertical ? root.rightPadding : 0
+ 
+-        property real buttonLength: 0
++        readonly property real mainLength: root.isVertical
++            ? Math.min(Kirigami.Units.gridUnit * 10, icons.height * 0.7 / 3)
++            : Math.min(Kirigami.Units.gridUnit * 8, icons.width * 0.7 / 3)
++        readonly property real cornerLength: Kirigami.Units.gridUnit * 2
+ 
+         NavigationPanelButton {
+             id: leftCornerButton
+@@ -66,6 +73,10 @@ Item {
+             shrinkSize: root.leftCornerAction.shrinkSize
+             iconSource: root.leftCornerAction.iconSource
+             Accessible.name: root.leftCornerAction.accessibleText
++            width: root.isVertical ? icons.width : icons.cornerLength
++            height: root.isVertical ? icons.cornerLength : icons.height
++            x: 0
++            y: root.isVertical ? icons.height - height : 0
+             onClicked: {
+                 if (enabled) {
+                     root.leftCornerAction.triggered();
+@@ -73,7 +84,7 @@ Item {
+             }
+         }
+ 
+-        // button row (anchors provided by state)
++        // Left button (Task switcher)
+         NavigationPanelButton {
+             id: leftButton
+             visible: root.leftAction.visible
+@@ -83,6 +94,10 @@ Item {
+             shrinkSize: root.leftAction.shrinkSize
+             iconSource: root.leftAction.iconSource
+             Accessible.name: root.leftAction.accessibleText
++            width: root.isVertical ? icons.width : icons.mainLength
++            height: root.isVertical ? icons.mainLength : icons.height
++            x: root.isVertical ? 0 : Math.round((icons.width - icons.mainLength) / 2 - icons.mainLength)
++            y: root.isVertical ? Math.round((icons.height - icons.mainLength) / 2 + icons.mainLength) : 0
+             onClicked: {
+                 if (enabled) {
+                     root.leftAction.triggered();
+@@ -90,9 +105,9 @@ Item {
+             }
+         }
+ 
++        // Middle button (Home)
+         NavigationPanelButton {
+             id: middleButton
+-            anchors.centerIn: parent
+             visible: root.middleAction.visible
+             Kirigami.Theme.colorSet: root.foregroundColorGroup
+             Kirigami.Theme.inherit: false
+@@ -100,6 +115,10 @@ Item {
+             shrinkSize: root.middleAction.shrinkSize
+             iconSource: root.middleAction.iconSource
+             Accessible.name: root.middleAction.accessibleText
++            width: root.isVertical ? icons.width : icons.mainLength
++            height: root.isVertical ? icons.mainLength : icons.height
++            x: root.isVertical ? 0 : Math.round((icons.width - width) / 2)
++            y: root.isVertical ? Math.round((icons.height - height) / 2) : 0
+             onClicked: {
+                 if (enabled) {
+                     root.middleAction.triggered();
+@@ -107,6 +126,7 @@ Item {
+             }
+         }
+ 
++        // Right button (Close app / hide keyboard)
+         NavigationPanelButton {
+             id: rightButton
+             visible: root.rightAction.visible
+@@ -116,6 +136,10 @@ Item {
+             shrinkSize: root.rightAction.shrinkSize
+             iconSource: root.rightAction.iconSource
+             Accessible.name: root.rightAction.accessibleText
++            width: root.isVertical ? icons.width : icons.mainLength
++            height: root.isVertical ? icons.mainLength : icons.height
++            x: root.isVertical ? 0 : Math.round((icons.width + icons.mainLength) / 2)
++            y: root.isVertical ? Math.round((icons.height - icons.mainLength) / 2 - icons.mainLength) : 0
+             onClicked: {
+                 if (enabled) {
+                     root.rightAction.triggered();
+@@ -132,6 +156,10 @@ Item {
+             shrinkSize: root.rightCornerAction.shrinkSize
+             iconSource: root.rightCornerAction.iconSource
+             Accessible.name: root.rightCornerAction.accessibleText
++            width: root.isVertical ? icons.width : icons.cornerLength
++            height: root.isVertical ? icons.cornerLength : icons.height
++            x: root.isVertical ? 0 : icons.width - width
++            y: 0
+             onClicked: {
+                 if (enabled) {
+                     root.rightCornerAction.triggered();
+@@ -139,136 +167,4 @@ Item {
+             }
+         }
+     }
+-
+-    states: [
+-        State {
+-            name: "vertical"
+-            when: root.isVertical
+-            PropertyChanges {
+-                target: icons
+-                anchors {
+-                    topMargin: root.leftPadding
+-                    bottomMargin: root.rightPadding
+-                }
+-                buttonLength: Math.min(Kirigami.Units.gridUnit * 10, icons.height * 0.7 / 3)
+-            }
+-            AnchorChanges {
+-                target: leftButton
+-                anchors {
+-                    horizontalCenter: parent.horizontalCenter
+-                    top: middleButton.bottom
+-                }
+-            }
+-            PropertyChanges {
+-                target: leftButton
+-                width: parent.width
+-                height: icons.buttonLength
+-            }
+-            PropertyChanges {
+-                target: middleButton
+-                width: parent.width
+-                height: icons.buttonLength
+-            }
+-            AnchorChanges {
+-                target: rightButton
+-                anchors {
+-                    horizontalCenter: parent.horizontalCenter
+-                    bottom: middleButton.top
+-                }
+-            }
+-            PropertyChanges {
+-                target: rightButton
+-                height: icons.buttonLength
+-                width: icons.width
+-            }
+-            AnchorChanges {
+-                target: rightCornerButton
+-                anchors {
+-                    horizontalCenter: parent.horizontalCenter
+-                    top: parent.top
+-                }
+-            }
+-            PropertyChanges {
+-                target: rightCornerButton
+-                height: Kirigami.Units.gridUnit * 2
+-                width: icons.width
+-            }
+-            AnchorChanges {
+-                target: leftCornerButton
+-                anchors {
+-                    horizontalCenter: parent.horizontalCenter
+-                    bottom: parent.bottom
+-                }
+-            }
+-            PropertyChanges {
+-                target: leftCornerButton
+-                height: Kirigami.Units.gridUnit * 2
+-                width: icons.width
+-            }
+-        }, State {
+-            name: "horizontal"
+-            when: !root.isVertical
+-            PropertyChanges {
+-                target: icons
+-                anchors {
+-                    leftMargin: root.leftPadding
+-                    rightMargin: root.rightPadding
+-                }
+-                buttonLength: Math.min(Kirigami.Units.gridUnit * 8, icons.width * 0.7 / 3)
+-            }
+-            AnchorChanges {
+-                target: leftButton
+-                anchors {
+-                    verticalCenter: parent.verticalCenter
+-                    right: middleButton.left
+-                }
+-            }
+-            PropertyChanges {
+-                target: leftButton
+-                height: parent.height
+-                width: icons.buttonLength
+-            }
+-            PropertyChanges {
+-                target: middleButton
+-                height: parent.height
+-                width: icons.buttonLength
+-            }
+-            AnchorChanges {
+-                target: rightButton
+-                anchors {
+-                    verticalCenter: parent.verticalCenter
+-                    left: middleButton.right
+-                }
+-            }
+-            PropertyChanges {
+-                target: rightButton
+-                height: parent.height
+-                width: icons.buttonLength
+-            }
+-            AnchorChanges {
+-                target: rightCornerButton
+-                anchors {
+-                    verticalCenter: parent.verticalCenter
+-                    right: parent.right
+-                }
+-            }
+-            PropertyChanges {
+-                target: rightCornerButton
+-                height: parent.height
+-                width: Kirigami.Units.gridUnit * 2
+-            }
+-            AnchorChanges {
+-                target: leftCornerButton
+-                anchors {
+-                    verticalCenter: parent.verticalCenter
+-                    left: parent.left
+-                }
+-            }
+-            PropertyChanges {
+-                target: leftCornerButton
+-                height: parent.height
+-                width: Kirigami.Units.gridUnit * 2
+-            }
+-        }
+-    ]
+ }

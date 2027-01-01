@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""
+vayu-voice-audio: Hostless q6voice audio daemon for Poco X3 Pro (vayu).
+- Monitors ModemManager voice calls via mmcli.
+- On call start:
+    1) Switches UCM to "Voice Call" and enables Speaker + Mic.
+    2) Keeps QUAT_MI2S_RX (playback) AND SLIMBUS_0_TX (capture) clocked via PipeWire raw streams
+       with clean process-group lifecycle (no orphans).
+    3) Opens/prepares/starts hostless VoiceMMode1 (hw:0,1) playback+capture via libasound.
+    4) Mirrors PipeWire sink volume/mute onto TAS2562/TAS2564 hardware digital volume controls
+       using PipeWire cubic perceptual curve (since q6voice bypasses PipeWire software mixer).
+- On call end: cleanly tears down everything, restores UCM "HiFi", and restores amp volume 104/108.
+"""
+import ctypes
+import math
+import os
+import signal
+import subprocess
+import sys
+import time
+
+ALSA_STREAM_PLAYBACK = 0
+ALSA_STREAM_CAPTURE = 1
+SND_PCM_FORMAT_S16_LE = 2
+SND_PCM_ACCESS_RW_INTERLEAVED = 3
+
+LEFT_VOL_MAX = 104
+RIGHT_VOL_MAX = 108
+
+asound = ctypes.CDLL("libasound.so.2")
+asound.snd_pcm_open.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_char_p, ctypes.c_int, ctypes.c_int]
+asound.snd_pcm_open.restype = ctypes.c_int
+asound.snd_pcm_set_params.argtypes = [
+    ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+    ctypes.c_uint, ctypes.c_uint, ctypes.c_int, ctypes.c_uint,
+]
+asound.snd_pcm_set_params.restype = ctypes.c_int
+asound.snd_pcm_prepare.argtypes = [ctypes.c_void_p]
+asound.snd_pcm_prepare.restype = ctypes.c_int
+asound.snd_pcm_start.argtypes = [ctypes.c_void_p]
+asound.snd_pcm_start.restype = ctypes.c_int
+asound.snd_pcm_close.argtypes = [ctypes.c_void_p]
+asound.snd_pcm_close.restype = ctypes.c_int
+
+active = False
+pcms = []
+procs = []
+last_vol = None
+
+
+def log(msg):
+    print(f"[vayu-voice-audio] {msg}", flush=True)
+
+
+def run(cmd, **kwargs):
+    return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **kwargs)
+
+
+def set_hw_vol(left, right):
+    run(["amixer", "-c", "0", "cset", "name=Left Digital Volume Control", str(left)])
+    run(["amixer", "-c", "0", "cset", "name=Right Digital Volume Control", str(right)])
+
+
+def read_pw_volume():
+    if not os.path.exists("/run/user/1000/pipewire-0"):
+        return None
+    r = run(
+        ["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"],
+        env={**os.environ, "XDG_RUNTIME_DIR": "/run/user/1000"},
+        user="Ximi",
+    )
+    if r.returncode != 0:
+        return None
+    s = r.stdout.strip()
+    if "MUTED" in s:
+        return (0, 0)
+    parts = s.split()
+    if len(parts) < 2:
+        return None
+    try:
+        v = float(parts[1])
+    except ValueError:
+        return None
+    if v <= 0.01:
+        return (0, 0)
+    if v >= 1.0:
+        return (LEFT_VOL_MAX, RIGHT_VOL_MAX)
+    att_db = int(round(60.0 * math.log10(v)))
+    left = max(0, min(LEFT_VOL_MAX, LEFT_VOL_MAX + att_db))
+    right = max(0, min(RIGHT_VOL_MAX, RIGHT_VOL_MAX + att_db))
+    return (left, right)
+
+
+def sync_hw_volume(force=False):
+    global last_vol
+    vol = read_pw_volume()
+    if vol is None:
+        return
+    if force or vol != last_vol:
+        set_hw_vol(vol[0], vol[1])
+        log(f"Voice hw volume -> L={vol[0]} R={vol[1]}")
+        last_vol = vol
+
+
+def open_hostless(dev_name, direction, rate=8000, ch=1):
+    h = ctypes.c_void_p()
+    rc = asound.snd_pcm_open(ctypes.byref(h), dev_name.encode(), direction, 0)
+    if rc < 0:
+        log(f"snd_pcm_open({dev_name}, dir={direction}) failed: {rc}")
+        return None
+    rc = asound.snd_pcm_set_params(
+        h, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED,
+        ch, rate, 0, 500000,
+    )
+    if rc < 0:
+        log(f"snd_pcm_set_params({dev_name}, dir={direction}) failed: {rc}")
+        asound.snd_pcm_close(h)
+        return None
+    rc = asound.snd_pcm_prepare(h)
+    if rc < 0:
+        log(f"snd_pcm_prepare({dev_name}, dir={direction}) failed: {rc}")
+        asound.snd_pcm_close(h)
+        return None
+    rc = asound.snd_pcm_start(h)
+    if rc < 0:
+        log(f"snd_pcm_start({dev_name}, dir={direction}) note: {rc}")
+    return h
+
+
+def start_voice():
+    global active, pcms, procs, last_vol
+    if active:
+        return
+    log("Starting Voice Call audio path")
+    run(["alsaucm", "-c", "xiaomi-vayu", "set", "_verb", "Voice Call", "set", "_enadev", "Speaker", "set", "_enadev", "Mic"])
+    last_vol = None
+    sync_hw_volume(force=True)
+    procs = []
+    if os.path.exists("/run/user/1000/pipewire-0"):
+        for cmd in (
+            ["pw-cat", "-p", "--raw", "--rate", "48000", "--channels", "2", "--format", "s16", "-"],
+            ["pw-cat", "-r", "--raw", "--rate", "48000", "--channels", "2", "--format", "s16", "-"],
+        ):
+            try:
+                is_play = (cmd[1] == "-p")
+                fin = open("/dev/zero", "rb") if is_play else subprocess.DEVNULL
+                fout = subprocess.DEVNULL if is_play else open("/dev/null", "wb")
+                p = subprocess.Popen(
+                    cmd,
+                    stdin=fin, stdout=fout, stderr=subprocess.DEVNULL,
+                    env={**os.environ, "XDG_RUNTIME_DIR": "/run/user/1000"},
+                    user="Ximi",
+                    start_new_session=True,
+                )
+                procs.append(p)
+            except Exception as e:
+                log(f"pw-cat failed: {e}")
+    pcms = []
+    for d in (ALSA_STREAM_PLAYBACK, ALSA_STREAM_CAPTURE):
+        h = open_hostless("hw:0,1", d, 8000, 1)
+        if h is not None:
+            pcms.append(h)
+    active = True
+
+
+def stop_voice():
+    global active, pcms, procs, last_vol
+    if not active:
+        return
+    log("Stopping Voice Call audio path")
+    for h in pcms:
+        try:
+            asound.snd_pcm_close(h)
+        except Exception:
+            pass
+    pcms = []
+    for p in procs:
+        try:
+            os.killpg(os.getpgid(p.pid), signal.SIGTERM)
+            p.wait(timeout=1)
+        except Exception:
+            try:
+                os.killpg(os.getpgid(p.pid), signal.SIGKILL)
+            except Exception:
+                pass
+    procs = []
+    run(["alsaucm", "-c", "xiaomi-vayu", "set", "_verb", "HiFi"])
+    set_hw_vol(LEFT_VOL_MAX, RIGHT_VOL_MAX)
+    last_vol = None
+    active = False
+
+
+def call_in_progress():
+    r = run(["mmcli", "-m", "any", "--voice-list-calls"])
+    out = r.stdout.lower()
+    return any(s in out for s in ("(dialing)", "(ringing-out)", "(active)", "(ringing-in)"))
+
+
+def on_exit(sig, frame):
+    stop_voice()
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--selftest":
+        start_voice()
+        time.sleep(1.5)
+        for p in ("/proc/asound/card0/pcm0p/sub0/status",
+                  "/proc/asound/card0/pcm1p/sub0/status",
+                  "/proc/asound/card0/pcm1c/sub0/status",
+                  "/proc/asound/card0/pcm2c/sub0/status"):
+            log(f"{p}: {open(p).read().strip().splitlines()[0]}")
+        stop_voice()
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, on_exit)
+    signal.signal(signal.SIGINT, on_exit)
+    log("Monitoring ModemManager voice calls")
+    while True:
+        try:
+            if call_in_progress():
+                if not active:
+                    start_voice()
+                else:
+                    sync_hw_volume()
+            else:
+                stop_voice()
+        except Exception as e:
+            log(f"err: {e}")
+        time.sleep(0.15 if active else 0.3)
